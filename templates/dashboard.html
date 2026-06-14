@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetWatch Pro | Мониторинг локальной сети</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            padding: 20px;
+            transition: all 0.3s ease;
+        }
+        body.light { background: linear-gradient(135deg, #fff8ed 0%, #ffe6cc 50%, #ffd9b5 100%); color: #2d1f00; }
+        body.dark { background: linear-gradient(135deg, #0a0c15 0%, #0f1222 50%, #0a0c15 100%); color: #e2e8f0; }
+        .container { max-width: 1600px; margin: 0 auto; }
+        
+        /* Шапка */
+        .header {
+            backdrop-filter: blur(10px);
+            border-radius: 28px;
+            padding: 20px 28px;
+            margin-bottom: 24px;
+            background: rgba(255,248,235,0.95);
+            border: 1px solid rgba(249,115,22,0.2);
+        }
+        body.dark .header { background: rgba(20,25,45,0.95); border-color: rgba(249,115,22,0.3); }
+        .header-content { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+        .fox-icon { font-size: 52px; animation: wiggle 3s infinite; }
+        @keyframes wiggle { 0%,100%{transform:rotate(0deg)} 50%{transform:rotate(5deg)} }
+        .header h1 { font-size: 28px; font-weight: 800; background: linear-gradient(135deg, #f97316, #ea580c, #fdba74); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .header p { font-size: 14px; opacity: 0.8; }
+        .header-stats { display: flex; gap: 16px; margin-top: 16px; flex-wrap: wrap; }
+        .header-stat { background: #fff0e0; padding: 5px 16px; border-radius: 40px; font-size: 12px; }
+        body.dark .header-stat { background: #1e293b; color: #fb923c; }
+        
+        /* Карточки статистики */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; margin-bottom: 24px; }
+        .stat-card {
+            backdrop-filter: blur(10px); border-radius: 20px; padding: 18px; text-align: center;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+            transition: all 0.3s;
+        }
+        body.dark .stat-card { background: rgba(20,25,45,0.95); }
+        .stat-card:hover { transform: translateY(-3px); box-shadow: 0 10px 25px rgba(249,115,22,0.15); }
+        .stat-icon { width: 44px; height: 44px; background: rgba(249,115,22,0.12); border-radius: 14px; display: flex; align-items: center; justify-content: center; margin: 0 auto 10px; font-size: 22px; color: #f97316; }
+        .stat-number { font-size: 28px; font-weight: 800; }
+        .stat-label { font-size: 12px; opacity: 0.7; margin-top: 4px; }
+        
+        /* Панель действий */
+        .action-bar {
+            backdrop-filter: blur(10px); border-radius: 20px; padding: 14px 20px; margin-bottom: 24px;
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+        }
+        body.dark .action-bar { background: rgba(20,25,45,0.95); }
+        .btn {
+            background: linear-gradient(135deg, #f97316, #ea580c); color: white; border: none;
+            padding: 8px 18px; border-radius: 40px; cursor: pointer; font-size: 12px; font-weight: 600;
+            display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s;
+        }
+        .btn-outline { background: transparent; border: 1px solid #f97316; color: #f97316; }
+        .btn-outline:hover { background: #f97316; color: white; transform: scale(1.02); }
+        select, .search-box {
+            padding: 7px 14px; border-radius: 40px; font-size: 12px; border: 1px solid #fed7aa;
+            background: white; outline: none;
+        }
+        body.dark select, body.dark .search-box { background: #1e293b; border-color: #78350f; color: #ffedd5; }
+        
+        /* Модальное окно добавления хоста */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal.show { display: flex; }
+        .modal-content {
+            background: white;
+            border-radius: 24px;
+            padding: 28px;
+            width: 90%;
+            max-width: 420px;
+        }
+        body.dark .modal-content { background: #1e293b; border: 1px solid #f97316; }
+        .modal-content h3 { margin-bottom: 20px; font-size: 20px; }
+        .modal-content input, .modal-content select {
+            width: 100%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            border: 1px solid #ddd;
+        }
+        body.dark .modal-content input, body.dark .modal-content select { background: #0f172a; border-color: #334155; color: white; }
+        .modal-buttons { display: flex; gap: 12px; margin-top: 8px; }
+        
+        /* Таблица хостов */
+        .hosts-table {
+            backdrop-filter: blur(10px); border-radius: 20px; margin-bottom: 24px; overflow: auto;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+        }
+        body.dark .hosts-table { background: rgba(20,25,45,0.95); }
+        .hosts-table h3 { padding: 14px 20px; border-bottom: 1px solid; font-size: 16px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 10px 14px; text-align: left; font-size: 13px; }
+        th { 
+            font-weight: 600; font-size: 11px; text-transform: uppercase; background: #fff0e0; 
+            cursor: pointer; user-select: none;
+        }
+        th:hover { background: #ffe0cc; }
+        body.dark th { background: #1e293b; }
+        body.dark th:hover { background: #334155; }
+        tr { cursor: pointer; transition: background 0.2s; }
+        tr:hover { background: rgba(249,115,22,0.08); }
+        .sort-icon { margin-left: 5px; font-size: 9px; opacity: 0.6; }
+        .status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 30px; font-size: 11px; font-weight: 600; }
+        .status-available { background: #d1fae5; color: #065f46; }
+        .status-unavailable { background: #fee2e2; color: #991b1b; }
+        body.dark .status-available { background: #064e3b; color: #34d399; }
+        body.dark .status-unavailable { background: #7f1d1d; color: #fca5a5; }
+        .metric-bar { width: 70px; height: 5px; background: #e2e8f0; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+        .metric-bar-fill { height: 100%; border-radius: 3px; }
+        .metric-low { background: #10b981; }
+        .metric-medium { background: #f59e0b; }
+        .metric-high { background: #ef4444; }
+        
+        /* Графики */
+        .charts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 24px; }
+        .chart-card {
+            backdrop-filter: blur(10px); border-radius: 20px; padding: 18px;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+        }
+        body.dark .chart-card { background: rgba(20,25,45,0.95); }
+        .chart-card h3 { margin-bottom: 12px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        canvas { max-height: 220px; width: 100%; }
+        
+        .stats-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 24px; }
+        .info-card {
+            backdrop-filter: blur(10px); border-radius: 20px; padding: 18px;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+        }
+        body.dark .info-card { background: rgba(20,25,45,0.95); }
+        .info-card h3 { margin-bottom: 12px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .metric-value { font-size: 22px; font-weight: 700; color: #f97316; }
+        .timeline { max-height: 200px; overflow-y: auto; }
+        .timeline-item { display: flex; gap: 10px; padding: 8px; border-bottom: 1px solid rgba(0,0,0,0.05); font-size: 12px; }
+        .timeline-time { min-width: 140px; font-weight: 600; color: #f97316; }
+        .timeline-dot { width: 6px; height: 6px; border-radius: 50%; background: #ef4444; margin-top: 5px; }
+        .timeline-content { flex: 1; }
+        
+        .alerts-container {
+            backdrop-filter: blur(10px); border-radius: 20px; padding: 18px;
+            background: rgba(255,248,235,0.95); border: 1px solid rgba(249,115,22,0.2);
+            margin-bottom: 24px;
+        }
+        body.dark .alerts-container { background: rgba(20,25,45,0.95); }
+        .alert-item { border-left: 3px solid #f97316; padding: 10px; margin-bottom: 8px; border-radius: 10px; background: rgba(249,115,22,0.05); font-size: 12px; }
+        .no-alerts { text-align: center; padding: 20px; color: #10b981; }
+        .footer { text-align: center; padding: 16px; font-size: 11px; opacity: 0.6; margin-top: 16px; }
+        .loading { text-align: center; padding: 20px; }
+        
+        @media (max-width: 1000px) { .charts-grid { grid-template-columns: 1fr; } .stats-row { grid-template-columns: 1fr; } }
+        @media (max-width: 768px) { body { padding: 12px; } .action-bar { flex-direction: column; align-items: stretch; } .btn-group { display: flex; flex-wrap: wrap; gap: 8px; } }
+    </style>
+</head>
+<body class="light">
+    <div class="container" id="dashboardContent">
+        <!-- Шапка -->
+        <div class="header">
+            <div class="header-content">
+                <div class="fox-icon">🦊</div>
+                <div class="header-text">
+                    <h1>NetWatch Pro — Мониторинг локальной сети предприятия</h1>
+                    <p>Полный контроль доступности, CPU, RAM, дисков и аналитика</p>
+                </div>
+            </div>
+            <div class="header-stats">
+                <div class="header-stat"><i class="fas fa-microchip"></i> CPU / RAM / Диски</div>
+                <div class="header-stat"><i class="fab fa-vk"></i> Оповещения в VK</div>
+                <div class="header-stat"><i class="fas fa-chart-line"></i> Прогноз и аналитика</div>
+                <div class="header-stat"><i class="fas fa-chart-pie"></i> Доступность</div>
+            </div>
+        </div>
+
+        <!-- Статистика -->
+        <div class="stats-grid" id="statsContainer"><div class="loading">Загрузка статистики...</div></div>
+
+        <!-- Панель управления -->
+        <div class="action-bar">
+            <div class="btn-group">
+                <button class="btn" onclick="checkNow()"><i class="fas fa-play"></i> Проверить</button>
+                <button class="btn" onclick="refreshAll()"><i class="fas fa-sync-alt"></i> Обновить</button>
+                <button class="btn btn-outline" onclick="openAddHostModal()"><i class="fas fa-plus-circle"></i> Добавить хост</button>
+                <button class="btn btn-outline" onclick="exportToPDF()"><i class="fas fa-file-pdf"></i> Экспорт PDF</button>
+                <button class="btn btn-outline" id="themeBtn" onclick="toggleTheme()"><i class="fas fa-moon"></i> Тёмная тема</button>
+                <button class="btn btn-outline" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Выйти</button>
+            </div>
+            <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                <div><i class="fas fa-calendar-week"></i>
+                    <select id="timeRange" onchange="changeTimeRange()">
+                        <option value="6">6 часов</option>
+                        <option value="24" selected>24 часа</option>
+                        <option value="168">7 дней</option>
+                        <option value="720">30 дней</option>
+                    </select>
+                </div>
+                <div><i class="fas fa-clock"></i>
+                    <select id="refreshInterval" onchange="changeRefreshInterval()">
+                        <option value="30">30 сек</option>
+                        <option value="60">1 мин</option>
+                        <option value="300">5 мин</option>
+                    </select>
+                </div>
+                <input type="text" class="search-box" id="searchInput" placeholder="🔍 Поиск по названию или IP..." onkeyup="filterHosts()">
+            </div>
+        </div>
+
+        <!-- Таблица хостов -->
+        <div class="hosts-table">
+            <h3>
+                <span><i class="fas fa-network-wired"></i> Устройства локальной сети</span>
+                <span id="hostsCount" style="font-size: 12px; font-weight: normal;"></span>
+            </h3>
+            <div style="overflow-x: auto;">
+                <table id="hostsTable">
+                    <thead>
+                        <tr>
+                            <th onclick="sortTable(0)">ID <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(1)">Устройство <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(2)">IP-адрес <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(3)">Тип <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(4)">Статус <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(5)">CPU <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(6)">RAM <span class="sort-icon">↕️</span></th>
+                            <th onclick="sortTable(7)">Uptime <span class="sort-icon">↕️</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="hostsTbody">
+                        <tr><td colspan="8" class="loading">Загрузка...<span class="loading"></span></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Модальное окно добавления хоста -->
+        <div class="modal" id="addHostModal">
+            <div class="modal-content">
+                <h3><i class="fas fa-plus-circle"></i> Добавить устройство</h3>
+                <input type="text" id="newName" placeholder="Название (например, Файловый сервер)">
+                <input type="text" id="newIp" placeholder="IP-адрес (например, 192.168.1.100)">
+                <select id="newType">
+                    <option value="server">🖥️ Сервер (Ping + CPU/RAM)</option>
+                    <option value="gateway">🌐 Шлюз/Роутер (Ping)</option>
+                    <option value="workstation">💻 Рабочая станция (Ping)</option>
+                    <option value="printer">🖨️ Принтер (Ping)</option>
+                </select>
+                <div class="modal-buttons">
+                    <button class="btn" onclick="addHost()">Сохранить</button>
+                    <button class="btn btn-outline" onclick="closeAddHostModal()">Отмена</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Графики -->
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3><i class="fas fa-chart-line"></i> Время отклика</h3>
+                <canvas id="responseChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3><i class="fas fa-chart-simple"></i> Доступность (Uptime)</h3>
+                <canvas id="availabilityChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Детальная статистика -->
+        <div class="stats-row">
+            <div class="info-card">
+                <h3><i class="fas fa-chart-line"></i> Статистика времени отклика</h3>
+                <div><span class="metric-value" id="avgTime">—</span> мс (среднее)</div>
+                <div><span class="metric-value" id="p95Time">—</span> мс (95-й перцентиль)</div>
+                <div><span class="metric-value" id="minTime">—</span> мс (минимум)</div>
+                <div><span class="metric-value" id="maxTime">—</span> мс (максимум)</div>
+                <div><span class="metric-value" id="stdTime">—</span> мс (стандартное отклонение)</div>
+            </div>
+            <div class="info-card">
+                <h3><i class="fas fa-chart-pie"></i> Кольцевая диаграмма доступности</h3>
+                <canvas id="donutChart" height="150"></canvas>
+            </div>
+        </div>
+
+        <!-- Аналитика и рекомендации -->
+        <div class="stats-row">
+            <div class="info-card">
+                <h3><i class="fas fa-chart-line"></i> Прогноз времени отклика</h3>
+                <div id="forecastContainer" style="min-height: 180px;"><div class="loading">Загрузка прогноза...</div></div>
+            </div>
+            <div class="info-card">
+                <h3><i class="fas fa-chart-simple"></i> Гистограмма распределения</h3>
+                <canvas id="histogramChart" height="120"></canvas>
+            </div>
+        </div>
+
+        <!-- Тепловая карта и таймлайн -->
+        <div class="stats-row">
+            <div class="info-card">
+                <h3><i class="fas fa-fire"></i> Тепловая карта отказов (по часам)</h3>
+                <canvas id="heatmapChart" height="120"></canvas>
+            </div>
+            <div class="info-card">
+                <h3><i class="fas fa-history"></i> Таймлайн инцидентов</h3>
+                <div id="timelineContainer" class="timeline"><div class="loading">Загрузка...</div></div>
+            </div>
+        </div>
+
+        <!-- Активные проблемы -->
+        <div class="alerts-container">
+            <h3><i class="fas fa-exclamation-triangle"></i> Активные проблемы</h3>
+            <div id="alertsContainer"><div class="loading">Загрузка...</div></div>
+        </div>
+
+        <div class="footer">🦊 NetWatch Pro | Полная аналитика локальной сети | Оповещения в VK | Прогноз на основе ML</div>
+    </div>
+
+    <script>
+        // ========== ПРОВЕРКА АВТОРИЗАЦИИ ==========
+        const userId = localStorage.getItem('userId');
+        if (!userId) {
+            window.location.href = '/login';
+        }
+
+        // ========== КНОПКА ВЫХОДА ==========
+        function logout() {
+            fetch('/api/logout', { method: 'POST' })
+                .then(() => {
+                    localStorage.removeItem('userId');
+                    localStorage.removeItem('username');
+                    window.location.href = '/login';
+                });
+        }
+
+        let responseChart = null, availabilityChart = null, donutChart = null, histogramChart = null, heatmapChart = null;
+        let currentHostId = null, allHosts = [], filteredHosts = [];
+        let refreshTimer = null, currentTimeRange = 24, currentRefreshInterval = 30;
+        let isDarkTheme = false;
+        let sortColumn = 0, sortDirection = 'asc';
+
+        const socket = io();
+        socket.on('status_update', () => loadAllHosts());
+
+        const savedTheme = localStorage.getItem('theme');
+        if (savedTheme === 'dark') {
+            document.body.classList.add('dark');
+            document.body.classList.remove('light');
+            document.getElementById('themeBtn').innerHTML = '<i class="fas fa-sun"></i> Светлая тема';
+            isDarkTheme = true;
+        }
+
+        function toggleTheme() {
+            isDarkTheme = !isDarkTheme;
+            document.body.classList.toggle('dark', isDarkTheme);
+            document.body.classList.toggle('light', !isDarkTheme);
+            document.getElementById('themeBtn').innerHTML = isDarkTheme ? '<i class="fas fa-sun"></i> Светлая тема' : '<i class="fas fa-moon"></i> Тёмная тема';
+            localStorage.setItem('theme', isDarkTheme ? 'dark' : 'light');
+            if (currentHostId) loadHostData(currentHostId);
+        }
+
+        // ========== СОРТИРОВКА ==========
+        function sortTable(column) {
+            if (sortColumn === column) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = column;
+                sortDirection = 'asc';
+            }
+            applyFilterAndSort();
+        }
+
+        function getSortedHosts(hosts) {
+            return [...hosts].sort((a, b) => {
+                let aVal, bVal;
+                switch(sortColumn) {
+                    case 0: aVal = a.id; bVal = b.id; break;
+                    case 1: aVal = a.name; bVal = b.name; break;
+                    case 2: aVal = a.ip_address; bVal = b.ip_address; break;
+                    case 3: aVal = a.host_type; bVal = b.host_type; break;
+                    case 4: aVal = a.status === 'available' ? 1 : 0; bVal = b.status === 'available' ? 1 : 0; break;
+                    case 5: aVal = a.cpu || 0; bVal = b.cpu || 0; break;
+                    case 6: aVal = a.ram || 0; bVal = b.ram || 0; break;
+                    case 7: aVal = a.uptime || 0; bVal = b.uptime || 0; break;
+                    default: aVal = a.id; bVal = b.id;
+                }
+                if (typeof aVal === 'string') {
+                    return sortDirection === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+                }
+                return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
+            });
+        }
+
+        // ========== ПОИСК ==========
+        function filterHosts() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            filteredHosts = allHosts.filter(host => 
+                host.name.toLowerCase().includes(searchTerm) || 
+                host.ip_address.toLowerCase().includes(searchTerm)
+            );
+            const sorted = getSortedHosts(filteredHosts);
+            updateTable(sorted);
+            document.getElementById('hostsCount').innerHTML = `(${sorted.length} из ${allHosts.length})`;
+        }
+
+        function applyFilterAndSort() {
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+            filteredHosts = allHosts.filter(host => 
+                host.name.toLowerCase().includes(searchTerm) || 
+                host.ip_address.toLowerCase().includes(searchTerm)
+            );
+            const sorted = getSortedHosts(filteredHosts);
+            updateTable(sorted);
+            document.getElementById('hostsCount').innerHTML = `(${sorted.length} из ${allHosts.length})`;
+        }
+
+        // ========== МОДАЛЬНОЕ ОКНО ==========
+        function openAddHostModal() {
+            document.getElementById('addHostModal').classList.add('show');
+        }
+        function closeAddHostModal() {
+            document.getElementById('addHostModal').classList.remove('show');
+            document.getElementById('newName').value = '';
+            document.getElementById('newIp').value = '';
+        }
+
+        async function addHost() {
+            const name = document.getElementById('newName').value;
+            const ip = document.getElementById('newIp').value;
+            const host_type = document.getElementById('newType').value;
+            if (!name || !ip) {
+                alert('Введите название и IP-адрес');
+                return;
+            }
+            const response = await fetch('/api/add_host', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, ip_address: ip, host_type })
+            });
+            const result = await response.json();
+            if (result.success) {
+                alert('✅ Хост добавлен');
+                closeAddHostModal();
+                loadAllHosts();
+            } else {
+                alert('❌ Ошибка: ' + result.error);
+            }
+        }
+
+        async function loadAllHosts() {
+            try {
+                const res = await fetch('/api/hosts');
+                allHosts = await res.json();
+                for (const h of allHosts) {
+                    const uptimeRes = await fetch(`/api/host_uptime/${h.id}`);
+                    const uptimeData = await uptimeRes.json();
+                    h.uptime = uptimeData.uptime;
+                    const metricsRes = await fetch(`/api/latest_metrics/${h.id}`);
+                    if (metricsRes.ok) {
+                        const metrics = await metricsRes.json();
+                        h.cpu = metrics.cpu;
+                        h.ram = metrics.ram;
+                    }
+                }
+                applyFilterAndSort();
+                loadStats();
+                loadAlerts();
+                updateDonutChart();
+                if (allHosts.length > 0 && !currentHostId) loadHostData(allHosts[0].id);
+            } catch(e) { console.error(e); }
+        }
+
+        function getMetricClass(value) { if (!value) return 'metric-low'; if (value < 50) return 'metric-low'; if (value < 80) return 'metric-medium'; return 'metric-high'; }
+
+        function updateTable(hosts) {
+            const tbody = document.getElementById('hostsTbody');
+            if (!hosts.length) { tbody.innerHTML = '<tr><td colspan="8" class="loading">Нет устройств. Добавьте хосты.</td></tr>'; return; }
+            tbody.innerHTML = '';
+            for (const h of hosts) {
+                const row = tbody.insertRow();
+                row.insertCell(0).innerHTML = h.id;
+                row.insertCell(1).innerHTML = `<i class="fas fa-${h.host_type === 'server' ? 'server' : 'globe'}"></i> ${h.name}`;
+                row.insertCell(2).innerHTML = h.ip_address;
+                row.insertCell(3).innerHTML = h.host_type === 'server' ? '🖥️ Сервер' : (h.host_type === 'gateway' ? '🌐 Шлюз' : '📡 Устройство');
+                row.insertCell(4).innerHTML = `<span class="status-badge ${h.status === 'available' ? 'status-available' : 'status-unavailable'}">${h.status === 'available' ? '🟢 ДОСТУПЕН' : '🔴 НЕДОСТУПЕН'}</span>`;
+                
+                if (h.host_type === 'server' && h.cpu !== undefined) {
+                    const cpuClass = getMetricClass(h.cpu);
+                    row.insertCell(5).innerHTML = `<div>${Math.round(h.cpu)}%</div><div class="metric-bar"><div class="metric-bar-fill ${cpuClass}" style="width:${Math.min(100, h.cpu)}%"></div></div>`;
+                } else { row.insertCell(5).innerHTML = '—'; }
+                if (h.host_type === 'server' && h.ram !== undefined) {
+                    const ramClass = getMetricClass(h.ram);
+                    row.insertCell(6).innerHTML = `<div>${Math.round(h.ram)}%</div><div class="metric-bar"><div class="metric-bar-fill ${ramClass}" style="width:${Math.min(100, h.ram)}%"></div></div>`;
+                } else { row.insertCell(6).innerHTML = '—'; }
+                row.insertCell(7).innerHTML = h.uptime ? `<span style="font-weight:700;color:#f97316;">${h.uptime}%</span>` : '—';
+                row.onclick = () => loadHostData(h.id);
+            }
+        }
+
+        async function loadStats() {
+            const res = await fetch('/api/stats');
+            const s = await res.json();
+            document.getElementById('statsContainer').innerHTML = `
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-server"></i></div><div class="stat-number">${s.total_hosts}</div><div class="stat-label">Всего устройств</div></div>
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-check-circle"></i></div><div class="stat-number">${s.available_hosts}</div><div class="stat-label">Доступны</div></div>
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-times-circle"></i></div><div class="stat-number">${s.unavailable_hosts}</div><div class="stat-label">Недоступны</div></div>
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-chart-line"></i></div><div class="stat-number">${s.uptime}%</div><div class="stat-label">Общий Uptime</div></div>
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-bell"></i></div><div class="stat-number">${s.active_alerts}</div><div class="stat-label">Активных проблем</div></div>
+                <div class="stat-card"><div class="stat-icon"><i class="fas fa-clock"></i></div><div class="stat-number">${s.avg_response}</div><div class="stat-label">Ср. время отклика (мс)</div></div>
+            `;
+        }
+
+        function updateDonutChart() {
+            const available = allHosts.filter(h => h.status === 'available').length;
+            const unavailable = allHosts.length - available;
+            if (donutChart) donutChart.destroy();
+            const ctx = document.getElementById('donutChart').getContext('2d');
+            donutChart = new Chart(ctx, { 
+                type: 'doughnut', 
+                data: { labels: ['Доступны', 'Недоступны'], datasets: [{ 
+                    data: [available, unavailable], 
+                    backgroundColor: ['#10b981', '#ef4444'], 
+                    borderWidth: 0, cutout: '65%', hoverOffset: 10
+                }] }, 
+                options: { responsive: true, plugins: { 
+                    legend: { position: 'bottom', labels: { font: { size: 11 } } },
+                    tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${ctx.raw} (${Math.round(ctx.raw / (available + unavailable) * 100)}%)` } }
+                } }
+            });
+        }
+
+        async function loadHostData(hostId) {
+            currentHostId = hostId;
+            const timeRange = document.getElementById('timeRange').value;
+            const histRes = await fetch(`/api/history/${hostId}?hours=${timeRange}`);
+            const histData = await histRes.json();
+            const timestamps = histData.timestamps.map(t => new Date(t));
+            const responseTimes = histData.response_times.filter(t => t > 0 && t < 5000);
+            
+            const labels = timestamps.slice(-30).map(t => t.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }));
+            const responseSlice = responseTimes.slice(-30);
+            
+            if (responseChart) responseChart.destroy();
+            const ctx = document.getElementById('responseChart').getContext('2d');
+            responseChart = new Chart(ctx, {
+                type: 'line',
+                data: { labels: labels, datasets: [{ label: 'Время отклика (мс)', data: responseSlice, borderColor: '#f97316', borderWidth: 2.5, backgroundColor: 'rgba(249,115,22,0.05)', fill: true, tension: 0.4, pointRadius: 4, pointHoverRadius: 8, pointBackgroundColor: '#f97316', pointBorderColor: '#fff', pointBorderWidth: 2 }] },
+                options: { responsive: true, plugins: { tooltip: { callbacks: { label: (ctx) => `⏱️ ${ctx.raw} мс` } } }, scales: { y: { min: 0, grid: { color: 'rgba(0,0,0,0.05)' } } } }
+            });
+            
+            const availRes = await fetch(`/api/availability/${hostId}?hours=${timeRange}`);
+            const availData = await availRes.json();
+            if (availabilityChart) availabilityChart.destroy();
+            const availCtx = document.getElementById('availabilityChart').getContext('2d');
+            availabilityChart = new Chart(availCtx, {
+                type: 'line',
+                data: { labels: availData.timestamps.map(t => new Date(t).toLocaleTimeString()), datasets: [{ label: 'Доступность', data: availData.statuses, borderColor: '#10b981', borderWidth: 2.5, stepped: true, pointRadius: 3, pointBackgroundColor: '#10b981', pointBorderColor: '#fff', pointBorderWidth: 1.5 }] },
+                options: { responsive: true, scales: { y: { min: 0, max: 1, ticks: { callback: v => v === 1 ? 'Доступен' : 'Недоступен' }, grid: { display: false } } } }
+            });
+            
+            if (responseTimes.length) {
+                const sorted = [...responseTimes].sort((a,b) => a-b);
+                const avg = responseTimes.reduce((a,b) => a+b,0) / responseTimes.length;
+                document.getElementById('avgTime').innerHTML = Math.round(avg);
+                document.getElementById('p95Time').innerHTML = Math.round(sorted[Math.floor(sorted.length * 0.95)]);
+                document.getElementById('minTime').innerHTML = Math.min(...responseTimes);
+                document.getElementById('maxTime').innerHTML = Math.max(...responseTimes);
+                let variance = 0;
+                for (let i = 0; i < responseTimes.length; i++) variance += Math.pow(responseTimes[i] - avg, 2);
+                document.getElementById('stdTime').innerHTML = Math.round(Math.sqrt(variance / responseTimes.length));
+            }
+            
+            updateForecast(responseTimes);
+            
+            if (responseTimes.length) {
+                const bins = [0, 50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 2000];
+                const histData = Array(bins.length-1).fill(0);
+                for (const t of responseTimes) {
+                    for (let i = 0; i < bins.length-1; i++) if (t >= bins[i] && t < bins[i+1]) { histData[i]++; break; }
+                }
+                if (histogramChart) histogramChart.destroy();
+                const histCtx = document.getElementById('histogramChart').getContext('2d');
+                histogramChart = new Chart(histCtx, { type: 'bar', data: { labels: bins.slice(0,-1).map((v,i)=>`${v}-${bins[i+1]}`), datasets: [{ label: 'Количество', data: histData, backgroundColor: '#f97316', borderRadius: 8, barPercentage: 0.7 }] }, options: { responsive: true, plugins: { legend: { display: false } } } });
+            }
+            
+            const hourData = Array(24).fill(0);
+            for (let i = 0; i < timestamps.length; i++) if (responseTimes[i] > 500) hourData[timestamps[i].getHours()]++;
+            if (heatmapChart) heatmapChart.destroy();
+            const heatCtx = document.getElementById('heatmapChart').getContext('2d');
+            heatmapChart = new Chart(heatCtx, { type: 'bar', data: { labels: Array(24).fill(0).map((_,i)=>`${i}:00`), datasets: [{ label: 'Количество сбоев', data: hourData, backgroundColor: (ctx) => { const v = ctx.raw; if (v === 0) return '#e5e7eb'; if (v <= 2) return '#fcd34d'; if (v <= 5) return '#f97316'; return '#ef4444'; }, borderRadius: 6, barPercentage: 0.8 }] }, options: { responsive: true, plugins: { legend: { display: false } } } });
+            
+            const alertsRes = await fetch(`/api/alerts_history/${hostId}?hours=${timeRange}`);
+            let alerts = [];
+            if (alertsRes.ok) alerts = await alertsRes.json();
+            const timeline = document.getElementById('timelineContainer');
+            if (!alerts.length) timeline.innerHTML = '<div class="timeline-item">✅ За период сбоев не зафиксировано</div>';
+            else timeline.innerHTML = alerts.slice(0,10).map(a => `<div class="timeline-item"><div class="timeline-time">${new Date(a.created_at).toLocaleString()}</div><div class="timeline-dot"></div><div class="timeline-content"><strong>${a.host_name}</strong><br>${a.message}</div></div>`).join('');
+        }
+        
+        function updateForecast(responseTimes) {
+            const container = document.getElementById('forecastContainer');
+            if (responseTimes.length < 5) { container.innerHTML = '<div class="loading">⚠️ Недостаточно данных для прогноза (нужно минимум 5 измерений)</div>'; return; }
+            const n = responseTimes.length;
+            let sumX=0,sumY=0,sumXY=0,sumX2=0;
+            for(let i=0;i<n;i++){ sumX+=i; sumY+=responseTimes[i]; sumXY+=i*responseTimes[i]; sumX2+=i*i; }
+            const slope = (n*sumXY - sumX*sumY) / (n*sumX2 - sumX*sumX);
+            const intercept = (sumY - slope*sumX)/n;
+            const forecast = Array(6).fill().map((_,i)=>Math.max(0,Math.round(intercept + slope*(n+i+1))));
+            const lastVal = responseTimes[responseTimes.length-1];
+            const change = forecast[0] - lastVal;
+            const changePercent = lastVal > 0 ? ((change / lastVal) * 100).toFixed(1) : 0;
+            let trendIcon = '➡️', trendColor = '#f59e0b', recommendation = 'Время отклика стабильно.';
+            if (change > 10) { trendIcon = '📈'; trendColor = '#ef4444'; recommendation = '⚠️ Ожидается рост времени отклика. Рекомендуется проверить нагрузку.'; }
+            else if (change < -10) { trendIcon = '📉'; trendColor = '#10b981'; recommendation = '✅ Ожидается снижение времени отклика. Система стабилизируется.'; }
+            container.innerHTML = `<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:15px; text-align:center; margin-bottom:15px;"><div><div style="font-size:12px;">📊 Текущее</div><div class="metric-value" style="font-size:24px;">${Math.round(lastVal)} мс</div></div><div><div style="font-size:12px;">🔮 Прогноз</div><div class="metric-value" style="font-size:24px; color:${trendColor}">${forecast[0]} мс</div></div><div><div style="font-size:12px;">📈 Тренд</div><div class="metric-value" style="font-size:24px; color:${trendColor}">${trendIcon} ${Math.abs(changePercent)}%</div></div></div><div style="padding:12px; background:rgba(249,115,22,0.1); border-radius:12px;"><strong>📊 Прогноз на 6 проверок:</strong><br>${forecast.map(v => `<span style="display:inline-block; background:rgba(249,115,22,0.2); padding:4px 10px; margin:3px; border-radius:20px; font-size:12px;">➡️ ${v} мс</span>`).join(' ')}<div style="margin-top:10px; font-size:12px; color:${trendColor};">${recommendation}</div></div>`;
+        }
+
+        async function loadAlerts() {
+            const res = await fetch('/api/alerts');
+            const alerts = await res.json();
+            const container = document.getElementById('alertsContainer');
+            if (!alerts.length) { container.innerHTML = '<div class="no-alerts">✅ Нет активных проблем</div>'; return; }
+            container.innerHTML = alerts.map(a => `<div class="alert-item"><strong>${a.host_name}</strong><br>${a.message}<br><small>${new Date(a.created_at).toLocaleString()}</small></div>`).join('');
+        }
+
+        async function refreshAll() { await loadAllHosts(); if (currentHostId) loadHostData(currentHostId); }
+        async function checkNow() { await fetch('/api/check_now'); setTimeout(refreshAll, 3000); }
+        function changeTimeRange() { currentTimeRange = parseInt(document.getElementById('timeRange').value); if (currentHostId) loadHostData(currentHostId); }
+        function changeRefreshInterval() { if (refreshTimer) clearInterval(refreshTimer); refreshTimer = setInterval(refreshAll, parseInt(document.getElementById('refreshInterval').value) * 1000); }
+        function exportToPDF() { html2pdf().set({ margin: 0.5, filename: 'NetWatch_Report.pdf' }).from(document.getElementById('dashboardContent')).save(); }
+
+        refreshTimer = setInterval(refreshAll, 30000);
+        loadAllHosts();
+    </script>
+</body>
+</html>

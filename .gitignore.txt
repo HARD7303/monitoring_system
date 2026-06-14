@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# Виртуальное окружение
+venv/
+env/
+ENV/
+
+# База данных (если не хотите заливать данные)
+monitoring.db
+*.db
+
+# Файлы конфигурации с секретами
+config.py
+.env
+
+# Логи
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Node.js
+node_modules/
+npm-debug.log
+
+# Временные файлы
+*.tmp
+*.bak
+.DS_Store
